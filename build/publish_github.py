@@ -18,7 +18,7 @@ from dynamic_credentials import add_surrogate_to_request, read_json_response
 OWNER, REPO = "zozoaooc", "warshat-almarkaz"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 ROOT = Path(__file__).resolve().parent.parent
-TAG = "v1.0.1"
+TAG = "v1.0.2"
 EXCLUDE_DIRS = {"screenshots", "__pycache__", "dist", ".venv", ".git", ".github", "pyi-work", "pyi-work-installer"}
 EXCLUDE_FILES = {"design_mockups.py", "payload.zip"}
 
@@ -86,7 +86,7 @@ def publish():
         # Empty repos reject the Git Data API; seed main via Contents API first.
         readme = (ROOT / "README_AR.md").read_bytes()
         call("PUT", f"{API}/contents/README_AR.md", {
-            "message": "ورشة المركز 1.0.1",
+            "message": "ورشة المركز 1.0.2",
             "content": base64.b64encode(readme).decode(),
             "branch": "main",
         }, timeout=120)
@@ -111,7 +111,7 @@ def publish():
         payload["base_tree"] = base_tree
     _, tree = call("POST", f"{API}/git/trees", payload, timeout=120)
 
-    commit_payload = {"message": "ورشة المركز 1.0.1 — أزهار الربيع مول",
+    commit_payload = {"message": "ورشة المركز 1.0.2 — أزهار الربيع مول",
                       "tree": tree["sha"]}
     if parent_sha:
         commit_payload["parents"] = [parent_sha]

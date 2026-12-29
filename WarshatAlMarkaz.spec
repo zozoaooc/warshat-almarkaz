@@ -5,7 +5,7 @@ a = Analysis(
     ['run.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('/home/hatch/workspace/wine-warshat/python/Lib/site-packages/PySide6/plugins/platforms', 'PySide6/plugins/platforms'), ('/home/hatch/workspace/wine-warshat/python/Lib/site-packages/PySide6/plugins/imageformats', 'PySide6/plugins/imageformats'), ('/home/hatch/workspace/wine-warshat/python/Lib/site-packages/PySide6/plugins/iconengines', 'PySide6/plugins/iconengines'), ('/home/hatch/workspace/wine-warshat/python/Lib/site-packages/PySide6/plugins/styles', 'PySide6/plugins/styles')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -32,7 +32,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['build\\icon.ico'],
+    icon=['build/icon.ico'],
 )
 coll = COLLECT(
     exe,

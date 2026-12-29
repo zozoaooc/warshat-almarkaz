@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 APP = "WarshatAlMarkaz"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 
 def payload_path() -> Path:
@@ -34,9 +34,25 @@ def make_shortcut(target: Path, link: Path):
         % (str(link).replace("'", "''"), str(target).replace("'", "''"),
            str(target.parent).replace("'", "''"))
     )
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                   timeout=60, check=False)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       creationflags=flags, timeout=60, check=False)
+    except Exception:
+        pass
+    if link.exists():
+        return
+    vbs = Path(tempfile.gettempdir()) / "warshat-shortcut.vbs"
+    vbs.write_text(
+        'Set s = CreateObject("WScript.Shell").CreateShortcut("%s")\n'
+        's.TargetPath = "%s"\n'
+        's.WorkingDirectory = "%s"\n'
+        's.Save\n' % (link, target, target.parent), encoding="utf-8")
+    try:
+        subprocess.run(["cscript", "//nologo", str(vbs)],
+                       creationflags=flags, timeout=60, check=False)
+    except Exception:
+        pass
 
 
 def register_uninstall(dest: Path):
