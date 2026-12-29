@@ -1,0 +1,7 @@
+.venv/
+dist/
+build/pyi-work/
+__pycache__/
+*.pyc
+screenshots/
+*.db
