@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 APP = "WarshatAlMarkaz"
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 
 def payload_path() -> Path:

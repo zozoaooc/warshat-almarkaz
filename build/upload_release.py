@@ -9,11 +9,11 @@ from pathlib import Path
 sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
 from dynamic_credentials import add_surrogate_to_request, read_json_response
 
-OWNER, REPO, TAG = "zozoaooc", "warshat-almarkaz", "v1.0.2"
+OWNER, REPO, TAG = "zozoaooc", "warshat-almarkaz", "v1.0.3"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 ROOT = Path(__file__).resolve().parent.parent
-ASSETS = [ROOT / "dist" / "WarshatAlMarkaz-Setup-1.0.2.exe",
-          ROOT / "dist" / "WarshatAlMarkaz-Setup-1.0.2.exe.sha256"]
+ASSETS = [ROOT / "dist" / "WarshatAlMarkaz-Setup-1.0.3.exe",
+          ROOT / "dist" / "WarshatAlMarkaz-Setup-1.0.3.exe.sha256"]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,9 +49,8 @@ def main():
     if code == 404:
         _, release = call("POST", f"{API}/releases", {
             "tag_name": TAG,
-            "name": "ورشة المركز 1.0.2",
-            "body": "إصدار أول: إدارة صيانة القطع في أزهار الربيع مول — "
-                    "استلام وباركود وطباعة A4 وحرارية ونسخ احتياطي وتحديث آمن.",
+            "name": "ورشة المركز 1.0.3",
+            "body": (ROOT / "build" / "release_notes.md").read_text(encoding="utf-8"),
             "draft": True,
         })
         print("draft release created:", release["id"])

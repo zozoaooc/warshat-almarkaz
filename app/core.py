@@ -583,7 +583,7 @@ def invoice_html(store: Store, t: dict, copy: str, thermal: bool = False,
         mime = "image/png" if logo.lower().endswith(".png") else "image/jpeg"
         logo_html = (f'<img src="data:{mime};base64,'
                      f'{base64.b64encode(Path(logo).read_bytes()).decode()}" '
-                     f'style="max-height:52px"/>')
+                     f'height="52"/>')  # مقاس ثابت: QTextDocument يتجاهل max-height فيطبع الشعار بحجمه الطبيعي الضخم
     barcode = base64.b64encode(barcode_png_bytes(t["invoice_no"])).decode()
     remaining = store.remaining(t)
     failed = t["status"] == FAILED or (t["status"] == DELIVERED and t["fail_reason"])
