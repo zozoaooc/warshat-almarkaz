@@ -583,20 +583,20 @@ def invoice_html(store: Store, t: dict, copy: str, thermal: bool = False,
         mime = "image/png" if logo.lower().endswith(".png") else "image/jpeg"
         logo_html = (f'<img src="data:{mime};base64,'
                      f'{base64.b64encode(Path(logo).read_bytes()).decode()}" '
-                     f'height="52"/>')  # مقاس ثابت: QTextDocument يتجاهل max-height فيطبع الشعار بحجمه الطبيعي الضخم
+                     f'height="48"/>')  # مقاس ثابت: QTextDocument يتجاهل max-height فيطبع الشعار بحجمه الطبيعي الضخم
     barcode = base64.b64encode(barcode_png_bytes(t["invoice_no"])).decode()
     remaining = store.remaining(t)
     failed = t["status"] == FAILED or (t["status"] == DELIVERED and t["fail_reason"])
     title = "وصل تسليم" if delivery_receipt else "فاتورة صيانة"
     copy_label = "نسخة الزبون" if copy == "customer" else "نسخة مسؤول القسم"
     accent = "#16a34a" if copy == "customer" else "#ea7814"
-    fs = 9 if thermal else 11
+    fs = 9 if thermal else 10
     width = "72mm" if thermal else "100%"
 
     def row(label, value, bold=False):
         b = "font-weight:bold;" if bold else ""
-        return (f'<tr><td style="color:#64748b;padding:2px 0;width:38%">{_esc(label)}</td>'
-                f'<td style="padding:2px 0;{b}">{_esc(value) if value else "—"}</td></tr>')
+        return (f'<tr><td style="color:#64748b;padding:1px 0;width:38%">{_esc(label)}</td>'
+                f'<td style="padding:1px 0;{b}">{_esc(value) if value else "—"}</td></tr>')
 
     rows = [
         row("رقم الفاتورة", t["invoice_no"], True),
@@ -628,7 +628,7 @@ def invoice_html(store: Store, t: dict, copy: str, thermal: bool = False,
     if copy == "customer":
         due_label = "المتبقي عند التسليم" if remaining >= 0 else "يُعاد للزبون من العربون"
         money_box = f"""
-        <table width="100%" style="margin-top:8px" cellpadding="5">
+        <table width="100%" style="margin-top:8px" cellpadding="2">
           <tr><td>{'الكلفة النهائية' if t['final_cost'] is not None else 'الكلفة التقديرية'}</td>
               <td align="left"><b>{money(final)}</b></td></tr>
           <tr><td>العربون المدفوع</td><td align="left">{money(t['deposit'])}</td></tr>
@@ -652,43 +652,34 @@ def invoice_html(store: Store, t: dict, copy: str, thermal: bool = False,
                       '<b style="color:#12355b">الشروط</b><br>'
                       + "<br>".join(_esc(line) for line in terms.splitlines()) + "</div>")
 
-    if thermal:
-        header_html = f"""
-  <table width="100%" cellpadding="8"><tr>
-    <td style="background-color:#12355b" align="center">
+    header_html = f"""
+  <table width="100%" cellpadding="3"><tr>
+    <td align="center" style="border-bottom:3px solid #12355b">
       {logo_html}
-      <div style="font-size:{fs+6}px;font-weight:bold;color:white">{_esc(company)}</div>
-      <div style="color:#bfdbfe">ورشة المركز لصيانة القطع</div>
-      <div dir="ltr" style="color:white">{_esc(phone)}</div>
-      <div style="background-color:{accent};color:white"><b>{copy_label}</b></div>
+      <div style="font-size:{fs+7}px;font-weight:bold;color:#12355b">{_esc(company)}</div>
+      <div style="color:#64748b">ورشة المركز لصيانة القطع</div>
+      <div dir="ltr" style="color:#334155">{_esc(phone)}</div>
+      <table align="center" cellpadding="4" style="margin-top:4px"><tr>
+        <td style="background-color:{accent};color:white"><b>{copy_label}</b></td>
+      </tr></table>
     </td>
-  </tr></table>"""
-    else:
-        header_html = f"""
-  <table width="100%" cellpadding="10"><tr>
-    <td style="background-color:#12355b">{logo_html}<div style="font-size:{fs+7}px;font-weight:bold;color:white">{_esc(company)}</div>
-        <div style="color:#bfdbfe">ورشة المركز لصيانة القطع</div></td>
-    <td align="left" width="34%" style="background-color:#12355b"><div dir="ltr" style="color:white">{_esc(phone)}</div>
-        <table align="left" cellpadding="4"><tr>
-          <td style="background-color:{accent};color:white"><b>{copy_label}</b></td>
-        </tr></table></td>
   </tr></table>"""
     sign_label = ("توقيع المستلم:" if delivery_receipt or copy == "customer"
                   else "توقيع مسؤول القسم عند الاستلام:")
     return f"""<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
-<style>body{{font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:{fs}px;color:#1f2937}}
+<style>body{{font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:{fs}pt;color:#1f2937;line-height:1.15}}
 table{{border-collapse:collapse}}</style></head><body>
 <div style="width:{width};margin:auto">
   {header_html}
-  <div style="text-align:center;font-size:{fs+5}px;font-weight:bold;margin:6px 0">{title}</div>
+  <div style="text-align:center;font-size:{fs+5}px;font-weight:bold;margin:3px 0">{title}</div>
   <div style="text-align:center">
-    <img src="data:image/png;base64,{barcode}" width="{'170' if thermal else '320'}" height="52"/>
+    <img src="data:image/png;base64,{barcode}" width="{'170' if thermal else '320'}" height="40"/>
     <div dir="ltr" style="font-weight:bold;letter-spacing:2px">{_esc(t['invoice_no'])}</div>
   </div>
   {failed_banner}
   <table width="100%">{''.join(rows)}</table>
   {money_box}{manager_box}{terms_html}
-  <table width="100%" style="margin-top:18px"><tr>
+  <table width="100%" style="margin-top:10px"><tr>
     <td width="38%">{sign_label}</td>
     <td style="border-bottom:1px solid #64748b">&nbsp;</td>
   </tr></table>

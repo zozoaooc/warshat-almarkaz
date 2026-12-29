@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 APP = "WarshatAlMarkaz"
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 
 
 def payload_path() -> Path:
@@ -135,7 +135,9 @@ def main():
                  for a in sys.argv[1:])
     if silent:
         try:
-            do_install()
+            exe = do_install()
+            if any(a.upper() == "/RESTART" for a in sys.argv[1:]):
+                subprocess.Popen([str(exe)], close_fds=True)
             return 0
         except Exception as exc:
             log = Path(tempfile.gettempdir()) / "warshat-install-error.log"

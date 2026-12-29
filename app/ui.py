@@ -101,12 +101,24 @@ def print_pages(parent, store: Store, pages_html: list[str], thermal: bool) -> b
         printer.setPageMargins(QMarginsF(4, 4, 4, 4), QPageLayout.Millimeter)
     else:
         printer.setPageSize(QPageSize(QPageSize.A4))
-        printer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout.Millimeter)
+        printer.setPageMargins(QMarginsF(8, 8, 8, 8), QPageLayout.Millimeter)
     if not printer.printerName():
         dlg = QPrintDialog(printer, parent)
         if dlg.exec() != QDialog.Accepted:
             return False
-    combined = '<div style="page-break-after:always"></div>'.join(pages_html)
+    # كل نسخة مستند HTML كامل؛ دمجها كما هي يُسقط فاصل الصفحات فتنقسم
+    # ترويسة النسخة الثانية على الصفحة الأولى. نستخرج جسم كل نسخة وندمجه
+    # في مستند واحد بفاصل صفحة صريح.
+    fragments = []
+    for page in pages_html:
+        m = re.search(r"<body>(.*)</body>", page, re.S)
+        fragments.append(m.group(1) if m else page)
+    combined = ('<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">'
+                "<style>body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;"
+                f"font-size:{9 if thermal else 10}pt;"
+                "color:#1f2937;line-height:1.15}table{border-collapse:collapse}</style></head><body>"
+                + '<p style="page-break-before:always"></p>'.join(fragments)
+                + "</body></html>")
     doc = QTextDocument()
     doc.setDefaultFont(QFont("Segoe UI", 11))
     doc.setDocumentMargin(0)
@@ -803,9 +815,7 @@ class SettingsDialog(QDialog):
         self.theme.addItem("داكن", "dark")
         idx = self.theme.findData(self.store.get_setting("theme"))
         self.theme.setCurrentIndex(max(idx, 0))
-        self.repo = QLineEdit(self.store.get_setting("github_repo"))
         form.addRow("المظهر", self.theme)
-        form.addRow("مستودع GitHub للإصدارات", self.repo)
         form.addRow("الإصدار الحالي", QLabel(__version__))
         check = QPushButton("فحص التحديث الآن")
         check.clicked.connect(lambda: self.main_window.check_updates(manual=True))
@@ -838,7 +848,6 @@ class SettingsDialog(QDialog):
         self.store.set_setting("managers", json.dumps(managers, ensure_ascii=False))
         self.store.set_setting("backup_dir2", self.backup_dir2.text().strip())
         self.store.set_setting("theme", self.theme.currentData())
-        self.store.set_setting("github_repo", self.repo.text().strip())
         if self.password.text():
             self.store.set_manager_password(self.password.text())
             self.password.clear()
@@ -1226,7 +1235,7 @@ class MainWindow(QMainWindow):
             return
         # المثبّت يستبدل البرنامج فقط؛ البيانات في APPDATA لا تُمس،
         # وإن فشل يبقى الإصدار القديم كما هو.
-        subprocess.Popen([path, "/SILENT", "/NORESTART"], close_fds=True)
+        subprocess.Popen([path, "/SILENT", "/RESTART"], close_fds=True)
         QApplication.quit()
 
     def closeEvent(self, event):
