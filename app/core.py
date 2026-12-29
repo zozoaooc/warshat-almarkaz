@@ -834,10 +834,11 @@ def check_update(repo: str, current: str = __version__, opener=None):
         "exe_name": exe["name"],
         "sha256_url": sha_asset["browser_download_url"] if sha_asset else "",
         "digest": exe.get("digest", "") or "",   # sha256:... من GitHub نفسه
+        "size": exe.get("size", 0) or 0,
     }
 
 
-def download_and_verify(update: dict, dest_dir: Path, opener=None) -> Path:
+def download_and_verify(update: dict, dest_dir: Path, opener=None, progress=None) -> Path:
     """ينزّل المثبّت ويتحقق SHA-256؛ عند الفشل يُحذف ولا يُشغَّل شيء."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / update["exe_name"]
@@ -857,7 +858,21 @@ def download_and_verify(update: dict, dest_dir: Path, opener=None) -> Path:
         expected = update["digest"].split(":", 1)[1].lower()
     if not expected:
         raise ValueError("لا يوجد SHA-256 للإصدار، أُلغي التحديث حفاظاً على الأمان")
-    data = fetch(update["exe_url"])
+    req = urllib.request.Request(update["exe_url"],
+                                 headers={"User-Agent": "WarshatAlMarkaz"})
+    chunks, done = [], 0
+    with open_fn(req) as resp:
+        headers = getattr(resp, "headers", None) or {}
+        total = int(headers.get("Content-Length") or update.get("size") or 0)
+        while True:
+            chunk = resp.read(262144)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            done += len(chunk)
+            if progress:
+                progress(done, total)
+    data = b"".join(chunks)
     actual = hashlib.sha256(data).hexdigest()
     if not hmac.compare_digest(actual, expected):
         raise ValueError("بصمة SHA-256 غير مطابقة، الملف تالف أو مبدّل وأُلغي التحديث")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import webbrowser
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateTimeEdit, QDialog, QDoubleSpinBox,
     QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPushButton,
-    QPlainTextEdit, QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem,
+    QPlainTextEdit, QProgressBar, QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 from PySide6.QtGui import QTextDocument
@@ -853,6 +854,7 @@ class UpdateWorker(QThread):
     found = Signal(object)
     failed = Signal(str)
     downloaded = Signal(str)
+    progress = Signal(int, int)
 
     def __init__(self, repo, update=None):
         super().__init__()
@@ -865,10 +867,110 @@ class UpdateWorker(QThread):
                 self.found.emit(core.check_update(self.repo))
             else:
                 dest = core.data_dir() / "updates"
-                path = core.download_and_verify(self.update, dest)
+                path = core.download_and_verify(
+                    self.update, dest,
+                    progress=lambda d, t: self.progress.emit(d, t))
                 self.downloaded.emit(str(path))
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+
+class UpdateDialog(QDialog):
+    """خانة تحميل الإصدار الجديد: ملاحظات الإصدار وشريط تقدم التنزيل."""
+    start_download = Signal()
+
+    def __init__(self, update, parent=None):
+        super().__init__(parent)
+        self.update = update
+        self.setWindowTitle("تحديث ورشة المركز")
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 16)
+        lay.setSpacing(12)
+
+        header = QWidget()
+        header.setStyleSheet("background:#12355b")
+        hl = QVBoxLayout(header)
+        hl.setContentsMargins(22, 16, 22, 16)
+        title = QLabel("⬇ يوجد إصدار جديد")
+        title.setStyleSheet("color:white;font-size:24px;font-weight:bold")
+        size_mb = (update.get("size") or 0) / 1048576
+        sub = QLabel(f"الحالي {__version__}  ←  الجديد {update['version']}"
+                     + (f"   •   حجم التحميل {size_mb:.1f} ميغابايت" if size_mb else ""))
+        sub.setStyleSheet("color:#bfdbfe;font-size:15px")
+        hl.addWidget(title)
+        hl.addWidget(sub)
+        lay.addWidget(header)
+
+        notes_title = QLabel("ما الجديد في هذا الإصدار؟")
+        notes_title.setStyleSheet("font-size:16px;font-weight:bold;margin:0 22px")
+        lay.addWidget(notes_title)
+        notes = QPlainTextEdit()
+        notes.setReadOnly(True)
+        clean = "\n".join(re.sub(r"^#+\s*", "", ln) for ln in
+                          (update.get("notes") or "تحسينات وإصلاحات.").splitlines())
+        notes.setPlainText(clean.strip())
+        notes.setStyleSheet("margin:0 22px;font-size:14px")
+        notes.setMinimumHeight(170)
+        lay.addWidget(notes)
+
+        safe = QLabel("✓ نسخة احتياطية قبل التحديث   ✓ تحقق SHA-256   ✓ بياناتك لا تُمس")
+        safe.setStyleSheet("color:#16a34a;font-weight:bold;margin:0 22px")
+        lay.addWidget(safe)
+
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setValue(0)
+        self.bar.setFormat("جاهز للتحميل")
+        self.bar.setStyleSheet("margin:0 22px;height:26px;font-size:14px;font-weight:bold")
+        lay.addWidget(self.bar)
+        self.status = QLabel("")
+        self.status.setStyleSheet("margin:0 22px;color:#64748b")
+        lay.addWidget(self.status)
+
+        row = QHBoxLayout()
+        row.setContentsMargins(22, 0, 22, 0)
+        self.later_btn = QPushButton("لاحقاً")
+        self.later_btn.setStyleSheet("padding:12px 22px;font-size:16px")
+        self.later_btn.clicked.connect(self.reject)
+        self.now_btn = QPushButton("⬇ تحديث الآن")
+        self.now_btn.setStyleSheet(
+            "background:#009688;color:white;border:none;border-radius:12px;"
+            "padding:14px 30px;font-size:18px;font-weight:bold")
+        self.now_btn.clicked.connect(self._begin)
+        row.addWidget(self.later_btn)
+        row.addStretch()
+        row.addWidget(self.now_btn)
+        lay.addLayout(row)
+
+    def _begin(self):
+        self.now_btn.setEnabled(False)
+        self.later_btn.setEnabled(False)
+        self.bar.setFormat("جارٍ التحميل… %p%")
+        self.status.setText("جارٍ تحميل الإصدار الجديد من GitHub…")
+        self.start_download.emit()
+
+    def set_progress(self, done, total):
+        if total:
+            self.bar.setValue(min(100, int(done * 100 / total)))
+            self.status.setText(
+                f"تم تحميل {done/1048576:.1f} من {total/1048576:.1f} ميغابايت")
+        else:
+            self.bar.setRange(0, 0)
+
+    def set_installing(self):
+        self.bar.setRange(0, 100)
+        self.bar.setValue(100)
+        self.bar.setFormat("اكتمل التحميل والتحقق ✓")
+        self.status.setText("جارٍ النسخ الاحتياطي ثم التثبيت، سيُغلق البرنامج ويفتح بالإصدار الجديد…")
+
+    def set_failed(self, msg):
+        self.bar.setFormat("تعذّر التحديث")
+        self.status.setText(msg)
+        self.now_btn.setEnabled(True)
+        self.now_btn.setText("إعادة المحاولة")
+        self.later_btn.setEnabled(True)
 
 
 # ---------------------------------------------------------------- الشاشة الرئيسية
@@ -1093,22 +1195,25 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, APP_NAME,
                                         f"أنت على أحدث إصدار ({__version__})")
             return
-        answer = QMessageBox.question(
-            self, APP_NAME,
-            f"يوجد إصدار جديد {update['version']} (الحالي {__version__}).\n"
-            f"{update['notes'][:400]}\n\n"
-            "سيُنسخ احتياطياً أولاً ويُتحقق من SHA-256، وبياناتك لن تُمس. التحديث الآن؟")
-        if answer != QMessageBox.Yes:
-            return
         self._pending_update = update
-        self._worker = UpdateWorker(self.store.get_setting("github_repo"), update)
-        self._worker.downloaded.connect(self._update_downloaded)
-        self._worker.failed.connect(
-            lambda msg: QMessageBox.warning(self, APP_NAME, msg))
-        self._worker.start()
-        self.show_toast("جارٍ تنزيل التحديث والتحقق منه")
+        dlg = UpdateDialog(update, self)
+        self._update_dlg = dlg
+
+        def begin():
+            self._worker = UpdateWorker(
+                self.store.get_setting("github_repo"), update)
+            self._worker.progress.connect(dlg.set_progress)
+            self._worker.downloaded.connect(self._update_downloaded)
+            self._worker.failed.connect(dlg.set_failed)
+            self._worker.start()
+
+        dlg.start_download.connect(begin)
+        dlg.exec()
 
     def _update_downloaded(self, path):
+        dlg = getattr(self, "_update_dlg", None)
+        if dlg is not None:
+            dlg.set_installing()
         try:
             core.make_backup(self.store, reason="before-update")
         except Exception as exc:
