@@ -464,6 +464,7 @@ class TicketDialog(QDialog):
             ("الملحقات", t["accessories"] or "—"),
             ("الاستلام", core._fmt_dt(t["received_at"])),
             ("موعد التسليم", core._fmt_dt(t["expected_at"])),
+            ("الأيام المتبقية", core.remaining_days_text(t["expected_at"], t["status"])),
         ]
         if t["repair_done"]:
             rows.append(("ما تم إصلاحه", t["repair_done"]))
@@ -1020,10 +1021,10 @@ class MainWindow(QMainWindow):
         list_title = QLabel("القطع الأقدم أولاً")
         list_title.setStyleSheet("font-size:22px;font-weight:bold")
         body.addWidget(list_title)
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
             ["رقم الفاتورة", "الزبون", "القطعة", "القسم والمسؤول",
-             "موعد التسليم", "الحالة"])
+             "موعد التسليم", "الأيام المتبقية", "الحالة"])
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.verticalHeader().setVisible(False)
@@ -1070,15 +1071,21 @@ class MainWindow(QMainWindow):
         for r, t in enumerate(rows):
             values = [t["invoice_no"], t["customer_name"], t["item"],
                       t["department"] + (f"، {t['manager']}" if t["manager"] else ""),
-                      core._fmt_dt(t["expected_at"]), STATUS_AR[t["status"]]]
+                      core._fmt_dt(t["expected_at"]),
+                      core.remaining_days_text(t["expected_at"], t["status"]),
+                      STATUS_AR[t["status"]]]
             for c, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
                 if c == 0:
                     item.setFont(QFont("Segoe UI", 11, QFont.Bold))
-                if c == 4 and t["id"] in overdue_ids:
+                if c in (4, 5) and t["id"] in overdue_ids:
                     item.setForeground(Qt.red)
-                    item.setText("⚠ " + str(value))
+                    if c == 4:
+                        item.setText("⚠ " + str(value))
                 if c == 5:
+                    item.setTextAlignment(Qt.AlignCenter)
+                    item.setFont(QFont("Segoe UI", 11, QFont.Bold))
+                if c == 6:
                     item.setForeground(Qt.white)
                     from PySide6.QtGui import QColor
                     item.setBackground(QColor(STATUS_COLOR[t["status"]]))

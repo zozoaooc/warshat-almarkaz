@@ -598,6 +598,26 @@ def _fmt_dt(iso: str) -> str:
         return iso
 
 
+def remaining_days_text(expected_at: str, status: str = "") -> str:
+    """الأيام المتبقية لموعد التسليم: اليوم / غداً / متبقي N يوم / متأخر N يوم."""
+    if not expected_at or status == DELIVERED:
+        return "—"
+    try:
+        due = datetime.fromisoformat(expected_at).date()
+    except ValueError:
+        return "—"
+    days = (due - datetime.now().date()).days
+    if days == 0:
+        return "اليوم"
+    if days == 1:
+        return "غداً (يوم واحد)"
+    if days > 1:
+        return f"متبقي {days} يوم"
+    if days == -1:
+        return "متأخر يوم واحد"
+    return f"متأخر {abs(days)} يوم"
+
+
 def invoice_html(store: Store, t: dict, copy: str = "manager",
                  thermal: bool = False, delivery_receipt: bool = False) -> str:
     """نسخة مسؤول القسم فقط (شكل 3): صفوف متساوية، بلا كلفة وعربون
