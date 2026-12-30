@@ -134,7 +134,7 @@ except ValueError:
     dup_ok = True
 check("رقم فاتورة يدوي مكرر مرفوض", dup_ok)
 thermal = core.invoice_html(store, store.get_ticket(t1["id"]), "manager", thermal=True)
-check("نسخة حرارية 80mm بعرض 72mm", "72mm" in thermal)
+check("نسخة حرارية بعرض ثابت 190", "width=\"190\"" in thermal)
 receipt = core.invoice_html(store, store.get_ticket(t1["id"]), "manager",
                             delivery_receipt=True)
 check("وصل تسليم بمكان توقيع", "وصل تسليم" in receipt and "توقيع المستلم" in receipt)

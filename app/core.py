@@ -593,7 +593,7 @@ def _fmt_dt(iso: str) -> str:
     if not iso:
         return "—"
     try:
-        return datetime.fromisoformat(iso).strftime("%Y-%m-%d %I:%M %p").replace("AM", "ص").replace("PM", "م")
+        return datetime.fromisoformat(iso).strftime("%Y-%m-%d %I:%M %p").replace(" AM", "ص").replace(" PM", "م")
     except ValueError:
         return iso
 
@@ -627,16 +627,17 @@ def invoice_html(store: Store, t: dict, copy: str = "manager",
     barcode = base64.b64encode(barcode_png_bytes(t["invoice_no"])).decode()
     failed = t["status"] == FAILED or (t["status"] == DELIVERED and t["fail_reason"])
     title = "وصل تسليم" if delivery_receipt else "فاتورة صيانة"
-    fs = 11 if thermal else 12
-    width = "72mm" if thermal else "100%"
+    fs = 10 if thermal else 12
+    width = "100%"
+
+    lw, vw = (78, 112) if thermal else (170, 330)
 
     def row(label, value, bold=False):
         b = "font-weight:bold;" if bold else ""
         val = _esc(value) if value else "—"
-        return (f'<tr><td style="color:#12355b;font-weight:bold;padding:4px 0;'
-                f'width:42%;border-bottom:1px solid #d7dee8;white-space:nowrap">'
-                f'{_esc(label)} :</td>'
-                f'<td style="padding:4px 6px;{b}border-bottom:1px solid #d7dee8">{val}</td></tr>')
+        return (f'<tr><td width="{lw}" style="color:#12355b;font-weight:bold;'
+                f'border-bottom:1px solid #d7dee8">{_esc(label)}:</td>'
+                f'<td width="{vw}" style="{b}border-bottom:1px solid #d7dee8">{val}</td></tr>')
 
     rows = [
         row("رقم الفاتورة", t["invoice_no"], True),
@@ -665,31 +666,31 @@ def invoice_html(store: Store, t: dict, copy: str = "manager",
     failed_banner = ""
     if failed:
         failed_banner = ('<div style="background:#dc2626;color:white;text-align:center;'
-                         'font-size:18px;font-weight:bold;padding:8px;'
-                         'margin:10px 0">لم تتم الصيانة</div>')
+                         'font-size:16pt;font-weight:bold;padding:6pt;'
+                         'margin:8pt 0">لم تتم الصيانة</div>')
     sign_name = t["receiver_name"] if delivery_receipt else t["manager"]
     sign_label = "توقيع المستلم" if delivery_receipt else "توقيع مسؤول القسم"
     return f"""<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <style>body{{font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:{fs}pt;color:#1f2937;line-height:1.25}}
 table{{border-collapse:collapse}}</style></head><body>
-<div style="width:{width};margin:auto">
-  <div style="text-align:center;border-bottom:3px solid #12355b;padding-bottom:6px">
-    <div style="font-size:{fs+9}px;font-weight:bold;color:#12355b">{_esc(company)}</div>
+<div>
+  <div style="text-align:center;border-bottom:2pt solid #12355b;padding-bottom:5pt">
+    <div style="font-size:{fs+5}pt;font-weight:bold;color:#12355b">{_esc(company)}</div>
     <div style="color:#64748b">ورشة المركز لصيانة القطع</div>
-    <div style="color:#12355b;font-weight:bold;margin-top:4px">— نسخة مسؤول القسم —</div>
+    <div style="color:#12355b;font-weight:bold;margin-top:3pt">— نسخة مسؤول القسم —</div>
   </div>
-  <div style="text-align:center;font-size:{fs+6}px;font-weight:bold;margin:6px 0">{title}</div>
+  <div style="text-align:center;font-size:{fs+3}pt;font-weight:bold;margin:5pt 0">{title}</div>
   <div style="text-align:center">
-    <img src="data:image/png;base64,{barcode}" width="{'190' if thermal else '320'}" height="44"/>
-    <div dir="ltr" style="font-weight:bold;letter-spacing:2px">{_esc(t['invoice_no'])}</div>
+    <img src="data:image/png;base64,{barcode}" width="{'170' if thermal else '300'}" height="40"/>
+    <div dir="ltr" style="font-weight:bold;letter-spacing:1px">{_esc(t['invoice_no'])}</div>
   </div>
   {failed_banner}
-  <table width="100%" style="margin-top:8px;border-top:2px solid #12355b">{''.join(rows)}</table>
-  <div style="text-align:center;margin-top:22px">
-    <div style="font-weight:bold;font-size:{fs+3}px">{sign_label}</div>
-    <table width="70%" align="center" style="margin-top:34px"><tr>
+  <table width="{lw+vw}" cellspacing="0" cellpadding="3" style="margin-top:6pt;border-top:2pt solid #12355b">{''.join(rows)}</table>
+  <div style="text-align:center;margin-top:16pt">
+    <div style="font-weight:bold;font-size:{fs+2}pt">{sign_label}</div>
+    <table width="70%" align="center" style="margin-top:26pt"><tr>
       <td style="border-bottom:2px solid #1f2937">&nbsp;</td></tr></table>
-    <div style="color:#64748b;margin-top:5px">{_esc(sign_name or "")}</div>
+    <div style="color:#64748b;margin-top:4pt">{_esc(sign_name or "")}</div>
   </div>
 </div></body></html>"""
 

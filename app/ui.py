@@ -115,7 +115,7 @@ def print_pages(parent, store: Store, pages_html: list[str], thermal: bool) -> b
         fragments.append(m.group(1) if m else page)
     combined = ('<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">'
                 "<style>body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;"
-                f"font-size:{11 if thermal else 12}pt;"
+                f"font-size:{10 if thermal else 12}pt;"
                 "color:#1f2937;line-height:1.25}table{border-collapse:collapse}</style></head><body>"
                 + '<p style="page-break-before:always"></p>'.join(fragments)
                 + "</body></html>")
