@@ -238,7 +238,7 @@ class Store:
     def create_ticket(self, *, name, phone, department, item, fault,
                       manager="", brand_model="", serial="", accessories="",
                       photo_path="", expected_at="", estimated_cost=0,
-                      deposit=0, internal_notes="") -> dict:
+                      deposit=0, internal_notes="", invoice_no="") -> dict:
         name, phone = (name or "").strip(), normalize_phone(phone)
         department, item, fault = (department or "").strip(), (item or "").strip(), (fault or "").strip()
         missing = [label for label, val in
@@ -270,12 +270,18 @@ class Store:
                 cur.execute("INSERT INTO customers(name,phone,created_at) VALUES(?,?,?)",
                             (name, phone, now_iso()))
                 customer_id = cur.lastrowid
-            year = datetime.now().year
-            cur.execute("INSERT INTO counters(year,last_no) VALUES(?,0) "
-                        "ON CONFLICT(year) DO NOTHING", (year,))
-            cur.execute("UPDATE counters SET last_no=last_no+1 WHERE year=?", (year,))
-            no = cur.execute("SELECT last_no FROM counters WHERE year=?", (year,)).fetchone()[0]
-            invoice_no = f"EC-{year}-{no:05d}"
+            invoice_no = (invoice_no or "").strip().upper()
+            if invoice_no:
+                if cur.execute("SELECT id FROM tickets WHERE UPPER(invoice_no)=?",
+                               (invoice_no,)).fetchone():
+                    raise ValueError(f"رقم الفاتورة {invoice_no} مستخدم من قبل")
+            else:
+                year = datetime.now().year
+                cur.execute("INSERT INTO counters(year,last_no) VALUES(?,0) "
+                            "ON CONFLICT(year) DO NOTHING", (year,))
+                cur.execute("UPDATE counters SET last_no=last_no+1 WHERE year=?", (year,))
+                no = cur.execute("SELECT last_no FROM counters WHERE year=?", (year,)).fetchone()[0]
+                invoice_no = f"EC-{year}-{no:05d}"
             cur.execute(
                 """INSERT INTO tickets(invoice_no,customer_id,department,manager,item,
                    brand_model,serial,fault,accessories,photo_path,expected_at,
@@ -306,9 +312,28 @@ class Store:
         return dict(row) if row else None
 
     def get_by_invoice(self, invoice_no: str) -> dict | None:
+        text = (invoice_no or "").strip()
         row = self.conn.execute(self._SELECT + "WHERE UPPER(t.invoice_no)=UPPER(?)",
-                                ((invoice_no or "").strip(),)).fetchone()
-        return dict(row) if row else None
+                                (text,)).fetchone()
+        if row:
+            return dict(row)
+        # قارئ الباركود مع لوحة مفاتيح عربية يحوّل EC إلى حروف عربية
+        # مثل ئ}-2026-00001؛ نتعرف الفاتورة من أرقامها وحدها.
+        m = re.search(r"(\d{4})\D+(\d{1,6})\s*$", text)
+        if m:
+            row = self.conn.execute(
+                self._SELECT + "WHERE t.invoice_no LIKE ?",
+                (f"%-{m.group(1)}-{int(m.group(2)):05d}",)).fetchone()
+            if row:
+                return dict(row)
+        digits = re.sub(r"\D", "", text)
+        if digits and len(digits) <= 6:
+            row = self.conn.execute(
+                self._SELECT + "WHERE t.invoice_no LIKE ? ORDER BY t.received_at DESC",
+                (f"%-{int(digits):05d}",)).fetchone()
+            if row:
+                return dict(row)
+        return None
 
     def search(self, text: str, status: str | None = None):
         text = (text or "").strip()
@@ -318,6 +343,9 @@ class Store:
             sql += " AND t.status=?"
             args.append(status)
         if text:
+            exact = self.get_by_invoice(text)
+            if exact and (not status or exact["status"] == status):
+                return [exact]
             like = f"%{text}%"
             digits = normalize_phone(text)
             sql += (" AND (t.invoice_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ? "
@@ -570,33 +598,25 @@ def _fmt_dt(iso: str) -> str:
         return iso
 
 
-def invoice_html(store: Store, t: dict, copy: str, thermal: bool = False,
-                 delivery_receipt: bool = False) -> str:
-    """copy: customer / manager. عربي RTL متصل، يصلح A4 وحرارية 80mm."""
+def invoice_html(store: Store, t: dict, copy: str = "manager",
+                 thermal: bool = False, delivery_receipt: bool = False) -> str:
+    """نسخة مسؤول القسم فقط (شكل 3): صفوف متساوية، بلا كلفة وعربون
+    وبلا صورة وبلا كلام تحت الورقة، وبتوقيع مسؤول القسم."""
     import base64
     company = store.get_setting("company_name", COMPANY_NAME)
-    phone = store.get_setting("company_phone")
-    terms = store.get_setting("terms", DEFAULT_TERMS)
-    logo = store.get_setting("logo_path")
-    logo_html = ""
-    if logo and Path(logo).exists():
-        mime = "image/png" if logo.lower().endswith(".png") else "image/jpeg"
-        logo_html = (f'<img src="data:{mime};base64,'
-                     f'{base64.b64encode(Path(logo).read_bytes()).decode()}" '
-                     f'height="48"/>')  # مقاس ثابت: QTextDocument يتجاهل max-height فيطبع الشعار بحجمه الطبيعي الضخم
     barcode = base64.b64encode(barcode_png_bytes(t["invoice_no"])).decode()
-    remaining = store.remaining(t)
     failed = t["status"] == FAILED or (t["status"] == DELIVERED and t["fail_reason"])
     title = "وصل تسليم" if delivery_receipt else "فاتورة صيانة"
-    copy_label = "نسخة الزبون" if copy == "customer" else "نسخة مسؤول القسم"
-    accent = "#16a34a" if copy == "customer" else "#ea7814"
-    fs = 9 if thermal else 10
+    fs = 11 if thermal else 12
     width = "72mm" if thermal else "100%"
 
     def row(label, value, bold=False):
         b = "font-weight:bold;" if bold else ""
-        return (f'<tr><td style="color:#64748b;padding:1px 0;width:38%">{_esc(label)}</td>'
-                f'<td style="padding:1px 0;{b}">{_esc(value) if value else "—"}</td></tr>')
+        val = _esc(value) if value else "—"
+        return (f'<tr><td style="color:#12355b;font-weight:bold;padding:4px 0;'
+                f'width:42%;border-bottom:1px solid #d7dee8;white-space:nowrap">'
+                f'{_esc(label)} :</td>'
+                f'<td style="padding:4px 6px;{b}border-bottom:1px solid #d7dee8">{val}</td></tr>')
 
     rows = [
         row("رقم الفاتورة", t["invoice_no"], True),
@@ -607,82 +627,50 @@ def invoice_html(store: Store, t: dict, copy: str, thermal: bool = False,
         row("الرقم التسلسلي", t["serial"]),
         row("العطل", t["fault"]),
         row("الملحقات", t["accessories"]),
-        row("موعد التسليم المتوقع", _fmt_dt(t["expected_at"])),
+        row("موعد التسليم", _fmt_dt(t["expected_at"])),
+        row("القسم", t["department"]),
+        row("مسؤول القسم", t["manager"], True),
+        row("ملاحظات داخلية", t["internal_notes"]),
     ]
-    if copy == "manager":
-        rows += [
-            row("القسم والمسؤول", t["department"] + (f"، {t['manager']}" if t["manager"] else "")),
-            row("ملاحظات داخلية", t["internal_notes"]),
-            row("ما تم إصلاحه", t["repair_done"]),
-            row("سبب عدم الإتمام", t["fail_reason"]),
-        ]
+    if t["repair_done"]:
+        rows.append(row("ما تم إصلاحه", t["repair_done"]))
+    if t["fail_reason"]:
+        rows.append(row("سبب عدم الإتمام", t["fail_reason"]))
     if delivery_receipt:
         rows += [
             row("نتيجة الصيانة", "لم تتم الصيانة" if failed else "تمت الصيانة", True),
             row("المستلم", t["receiver_name"], True),
             row("تاريخ التسليم", _fmt_dt(t["delivered_at"])),
         ]
-
-    final = t["final_cost"] if t["final_cost"] is not None else t["estimated_cost"]
-    money_box = ""
-    if copy == "customer":
-        due_label = "المتبقي عند التسليم" if remaining >= 0 else "يُعاد للزبون من العربون"
-        money_box = f"""
-        <table width="100%" style="margin-top:8px" cellpadding="2">
-          <tr><td>{'الكلفة النهائية' if t['final_cost'] is not None else 'الكلفة التقديرية'}</td>
-              <td align="left"><b>{money(final)}</b></td></tr>
-          <tr><td>العربون المدفوع</td><td align="left">{money(t['deposit'])}</td></tr>
-          <tr><td><b>{due_label}</b></td>
-              <td align="left" style="color:#16a34a"><b>{money(abs(remaining))}</b></td></tr>
-        </table>"""
-    manager_box = ""
-    if copy == "manager":
-        manager_box = ('<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;'
-                       'padding:8px;margin-top:10px">للفني ومسؤول القسم فقط: امسح الباركود '
-                       'لفتح بطاقة القطعة وتحديث حالتها، وسجّل ما تم إصلاحه والكلفة '
-                       'النهائية قبل التسليم.</div>')
     failed_banner = ""
     if failed:
         failed_banner = ('<div style="background:#dc2626;color:white;text-align:center;'
-                         'font-size:18px;font-weight:bold;padding:8px;border-radius:8px;'
+                         'font-size:18px;font-weight:bold;padding:8px;'
                          'margin:10px 0">لم تتم الصيانة</div>')
-    terms_html = ""
-    if copy == "customer" and not delivery_receipt:
-        terms_html = ('<div style="margin-top:12px;color:#475569;font-size:11px">'
-                      '<b style="color:#12355b">الشروط</b><br>'
-                      + "<br>".join(_esc(line) for line in terms.splitlines()) + "</div>")
-
-    header_html = f"""
-  <table width="100%" cellpadding="3"><tr>
-    <td align="center" style="border-bottom:3px solid #12355b">
-      {logo_html}
-      <div style="font-size:{fs+7}px;font-weight:bold;color:#12355b">{_esc(company)}</div>
-      <div style="color:#64748b">ورشة المركز لصيانة القطع</div>
-      <div dir="ltr" style="color:#334155">{_esc(phone)}</div>
-      <table align="center" cellpadding="4" style="margin-top:4px"><tr>
-        <td style="background-color:{accent};color:white"><b>{copy_label}</b></td>
-      </tr></table>
-    </td>
-  </tr></table>"""
-    sign_label = ("توقيع المستلم:" if delivery_receipt or copy == "customer"
-                  else "توقيع مسؤول القسم عند الاستلام:")
+    sign_name = t["receiver_name"] if delivery_receipt else t["manager"]
+    sign_label = "توقيع المستلم" if delivery_receipt else "توقيع مسؤول القسم"
     return f"""<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
-<style>body{{font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:{fs}pt;color:#1f2937;line-height:1.15}}
+<style>body{{font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:{fs}pt;color:#1f2937;line-height:1.25}}
 table{{border-collapse:collapse}}</style></head><body>
 <div style="width:{width};margin:auto">
-  {header_html}
-  <div style="text-align:center;font-size:{fs+5}px;font-weight:bold;margin:3px 0">{title}</div>
+  <div style="text-align:center;border-bottom:3px solid #12355b;padding-bottom:6px">
+    <div style="font-size:{fs+9}px;font-weight:bold;color:#12355b">{_esc(company)}</div>
+    <div style="color:#64748b">ورشة المركز لصيانة القطع</div>
+    <div style="color:#12355b;font-weight:bold;margin-top:4px">— نسخة مسؤول القسم —</div>
+  </div>
+  <div style="text-align:center;font-size:{fs+6}px;font-weight:bold;margin:6px 0">{title}</div>
   <div style="text-align:center">
-    <img src="data:image/png;base64,{barcode}" width="{'170' if thermal else '320'}" height="40"/>
+    <img src="data:image/png;base64,{barcode}" width="{'190' if thermal else '320'}" height="44"/>
     <div dir="ltr" style="font-weight:bold;letter-spacing:2px">{_esc(t['invoice_no'])}</div>
   </div>
   {failed_banner}
-  <table width="100%">{''.join(rows)}</table>
-  {money_box}{manager_box}{terms_html}
-  <table width="100%" style="margin-top:10px"><tr>
-    <td width="38%">{sign_label}</td>
-    <td style="border-bottom:1px solid #64748b">&nbsp;</td>
-  </tr></table>
+  <table width="100%" style="margin-top:8px;border-top:2px solid #12355b">{''.join(rows)}</table>
+  <div style="text-align:center;margin-top:22px">
+    <div style="font-weight:bold;font-size:{fs+3}px">{sign_label}</div>
+    <table width="70%" align="center" style="margin-top:34px"><tr>
+      <td style="border-bottom:2px solid #1f2937">&nbsp;</td></tr></table>
+    <div style="color:#64748b;margin-top:5px">{_esc(sign_name or "")}</div>
+  </div>
 </div></body></html>"""
 
 

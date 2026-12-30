@@ -90,7 +90,7 @@ store.fail_repair(t2["id"], "لا توجد قطعة غيار", "الكمبروس
 t2 = store.get_ticket(t2["id"])
 check("لم تتم الصيانة بانتظار الإرجاع", t2["status"] == FAILED)
 check("العربون يُعاد كاملاً", store.remaining(t2) == -50)
-html_failed = core.invoice_html(store, t2, "customer")
+html_failed = core.invoice_html(store, t2, "manager")
 check("علامة لم تتم الصيانة واضحة في الفاتورة", "لم تتم الصيانة" in html_failed)
 store.deliver(t2["id"], "سارة القحطاني", True, True)
 check("تسليم التي لم تتم صيانتها", store.get_ticket(t2["id"])["status"] == DELIVERED)
@@ -113,16 +113,29 @@ check("باركود Code128 يبدأ وينتهي صحيحاً", bits.startswith
       and bits.endswith("1100011101011"))
 png = core.barcode_png_bytes("EC-2026-00001")
 check("PNG باركود سليم", png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 200)
-cust_html = core.invoice_html(store, store.get_ticket(t1["id"]), "customer")
 mgr_html = core.invoice_html(store, store.get_ticket(t1["id"]), "manager")
-check("نسخة الزبون فيها الشروط والمتبقي بلا ملاحظات داخلية",
-      "الشروط" in cust_html and "فحص ضغط الغاز" not in cust_html)
-check("نسخة المسؤول فيها التفاصيل الفنية والملاحظات",
-      "فحص ضغط الغاز" in mgr_html and "تبديل مروحة" in mgr_html)
-check("اسم أزهار الربيع مول في الفاتورة", "أزهار الربيع مول" in cust_html)
-thermal = core.invoice_html(store, store.get_ticket(t1["id"]), "customer", thermal=True)
+check("نسخة مسؤول القسم فقط بلا شروط ولا كلفة ولا عربون",
+      "نسخة مسؤول القسم" in mgr_html and "الشروط" not in mgr_html
+      and "العربون" not in mgr_html and "الكلفة" not in mgr_html)
+check("نسخة المسؤول فيها التفاصيل الفنية والملاحظات وتوقيعه",
+      "فحص ضغط الغاز" in mgr_html and "تبديل مروحة" in mgr_html
+      and "توقيع مسؤول القسم" in mgr_html)
+check("اسم أزهار الربيع مول في الفاتورة", "أزهار الربيع مول" in mgr_html)
+check("بحث الباركود بلوحة عربية يجد الفاتورة",
+      store.get_by_invoice("ئ}-2026-00001")["id"] == t1["id"])
+manual = store.create_ticket(name="يدوي", phone="0551112222", department="الكهربائيات",
+                             item="غسالة", fault="تسرب", invoice_no="INV-777")
+check("رقم فاتورة يدوي من المستلم", manual["invoice_no"] == "INV-777")
+try:
+    store.create_ticket(name="مكرر", phone="0551113333", department="الكهربائيات",
+                        item="غسالة", fault="تسرب", invoice_no="INV-777")
+    dup_ok = False
+except ValueError:
+    dup_ok = True
+check("رقم فاتورة يدوي مكرر مرفوض", dup_ok)
+thermal = core.invoice_html(store, store.get_ticket(t1["id"]), "manager", thermal=True)
 check("نسخة حرارية 80mm بعرض 72mm", "72mm" in thermal)
-receipt = core.invoice_html(store, store.get_ticket(t1["id"]), "customer",
+receipt = core.invoice_html(store, store.get_ticket(t1["id"]), "manager",
                             delivery_receipt=True)
 check("وصل تسليم بمكان توقيع", "وصل تسليم" in receipt and "توقيع المستلم" in receipt)
 wa = core.whatsapp_url(store, store.get_ticket(t2["id"]))
@@ -133,9 +146,9 @@ backup = core.make_backup(store, reason="test")
 check("نسخة احتياطية أُنشئت", backup.exists())
 store.create_ticket(name="زبون مؤقت", phone="0550111222", department="الكهربائيات",
                     item="مروحة", fault="لا تعمل")
-check("قبل الاسترجاع 3 فواتير", sum(store.counts().values()) == 3)
+check("قبل الاسترجاع 4 فواتير", sum(store.counts().values()) == 4)
 safety = core.restore_backup(store, backup)
-check("استرجاع يعيد فاتورتين", sum(store.counts().values()) == 2)
+check("استرجاع يعيد 3 فواتير", sum(store.counts().values()) == 3)
 check("نسخة ما قبل الاسترجاع محفوظة", safety.exists())
 for i in range(35):
     core.make_backup(store, reason=f"prune{i}")

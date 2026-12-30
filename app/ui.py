@@ -115,8 +115,8 @@ def print_pages(parent, store: Store, pages_html: list[str], thermal: bool) -> b
         fragments.append(m.group(1) if m else page)
     combined = ('<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">'
                 "<style>body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;"
-                f"font-size:{9 if thermal else 10}pt;"
-                "color:#1f2937;line-height:1.15}table{border-collapse:collapse}</style></head><body>"
+                f"font-size:{11 if thermal else 12}pt;"
+                "color:#1f2937;line-height:1.25}table{border-collapse:collapse}</style></head><body>"
                 + '<p style="page-break-before:always"></p>'.join(fragments)
                 + "</body></html>")
     doc = QTextDocument()
@@ -130,8 +130,7 @@ def print_pages(parent, store: Store, pages_html: list[str], thermal: bool) -> b
 
 def print_invoice(parent, store: Store, ticket: dict) -> bool:
     thermal = store.get_setting("printer_kind") == "thermal80"
-    pages = [core.invoice_html(store, ticket, "customer", thermal),
-             core.invoice_html(store, ticket, "manager", thermal)]
+    pages = [core.invoice_html(store, ticket, "manager", thermal)]
     return print_pages(parent, store, pages, thermal)
 
 
@@ -153,20 +152,17 @@ class CompleteDialog(QDialog):
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("ما الذي تم إصلاحه؟"))
-        self.done = QPlainTextEdit()
-        self.done.setPlaceholderText("مثال: تبديل مروحة الوحدة الخارجية وشحن غاز")
-        lay.addWidget(self.done)
-        form = QFormLayout()
-        self.cost = QDoubleSpinBox()
-        self.cost.setRange(0, 1_000_000)
-        self.cost.setSuffix(" ر.س")
-        form.addRow("الكلفة النهائية", self.cost)
-        lay.addLayout(form)
+        self.done_text = QPlainTextEdit()
+        self.done_text.setPlaceholderText("مثال: تبديل مروحة الوحدة الخارجية وشحن غاز")
+        lay.addWidget(self.done_text)
         btn = QPushButton("✔ تأكيد: جاهز للتسليم")
         btn.setStyleSheet("background:#16a34a;color:white;border:none;"
                           "font-size:18px;border-radius:14px;padding:14px")
-        btn.clicked.connect(self.accept)
+        btn.clicked.connect(lambda: self.accept())
         lay.addWidget(btn)
+        cancel = QPushButton("إلغاء")
+        cancel.clicked.connect(lambda: self.reject())
+        lay.addWidget(cancel)
 
 
 class FailDialog(QDialog):
@@ -185,8 +181,11 @@ class FailDialog(QDialog):
         btn = QPushButton("✖ تأكيد: بانتظار إرجاعها للزبون")
         btn.setStyleSheet("background:#dc2626;color:white;border:none;"
                           "font-size:18px;border-radius:14px;padding:14px")
-        btn.clicked.connect(self.accept)
+        btn.clicked.connect(lambda: self.accept())
         lay.addWidget(btn)
+        cancel = QPushButton("إلغاء")
+        cancel.clicked.connect(lambda: self.reject())
+        lay.addWidget(cancel)
 
 
 class SuspendDialog(QDialog):
@@ -208,8 +207,11 @@ class SuspendDialog(QDialog):
         btn = QPushButton("⏸ تعليق")
         btn.setStyleSheet("background:#ea7814;color:white;border:none;"
                           "font-size:18px;border-radius:14px;padding:14px")
-        btn.clicked.connect(self.accept)
+        btn.clicked.connect(lambda: self.accept())
         lay.addWidget(btn)
+        cancel = QPushButton("إلغاء")
+        cancel.clicked.connect(lambda: self.reject())
+        lay.addWidget(cancel)
 
 
 class DeliveryDialog(QDialog):
@@ -250,8 +252,11 @@ class DeliveryDialog(QDialog):
         btn = QPushButton("📦 تأكيد التسليم وطباعة الوصل")
         btn.setStyleSheet("background:#12355b;color:white;border:none;"
                           "font-size:19px;border-radius:14px;padding:16px")
-        btn.clicked.connect(self.accept)
+        btn.clicked.connect(lambda: self.accept())
         lay.addWidget(btn)
+        cancel = QPushButton("إلغاء")
+        cancel.clicked.connect(lambda: self.reject())
+        lay.addWidget(cancel)
 
 
 class UndoDeliveryDialog(QDialog):
@@ -268,8 +273,11 @@ class UndoDeliveryDialog(QDialog):
         form.addRow("سبب التراجع", self.reason)
         lay.addLayout(form)
         btn = QPushButton("تأكيد التراجع")
-        btn.clicked.connect(self.accept)
+        btn.clicked.connect(lambda: self.accept())
         lay.addWidget(btn)
+        cancel = QPushButton("إلغاء")
+        cancel.clicked.connect(lambda: self.reject())
+        lay.addWidget(cancel)
 
 
 # ---------------------------------------------------------------- استلام جديد
@@ -319,7 +327,9 @@ class IntakeDialog(QDialog):
         self.deposit.setRange(0, 1_000_000)
         self.deposit.setSuffix(" ر.س")
         self.notes = QLineEdit()
-        self.notes.setPlaceholderText("لا تظهر في نسخة الزبون")
+        self.notes.setPlaceholderText("ملاحظات داخلية")
+        self.invoice_no = QLineEdit()
+        self.invoice_no.setPlaceholderText("اتركه فارغاً ليُكتب تلقائياً")
 
         field("اسم الزبون", self.name, 0, 0, True)
         field("الهاتف", self.phone, 0, 1, True)
@@ -331,28 +341,14 @@ class IntakeDialog(QDialog):
         field("العطل", self.fault, 3, 1, True)
         field("الملحقات", self.accessories, 4, 0)
         field("موعد التسليم المتوقع", self.expected, 4, 1)
-        field("الكلفة التقديرية", self.estimated, 5, 0)
-        field("العربون", self.deposit, 5, 1)
-        field("ملاحظات داخلية", self.notes, 6, 0)
+        field("رقم الفاتورة (يضعه المستلم)", self.invoice_no, 5, 0)
+        field("ملاحظات داخلية", self.notes, 5, 1)
 
-        photo_box = QVBoxLayout()
-        self.photo_label = QLabel("لا صورة")
-        self.photo_label.setObjectName("muted")
-        self.photo_label.setAlignment(Qt.AlignCenter)
-        self.photo_label.setMinimumHeight(56)
-        photo_btn = QPushButton("📷 صورة للقطعة (اختياري)")
-        photo_btn.clicked.connect(self._pick_photo)
-        photo_box.addWidget(self.photo_label)
-        photo_box.addWidget(photo_btn)
-        grid.addWidget(QLabel("صورة القطعة"), 12, 1)
-        holder = QWidget()
-        holder.setLayout(photo_box)
-        grid.addWidget(holder, 13, 1)
 
         self.history = QListWidget()
         self.history.setMaximumHeight(84)
-        grid.addWidget(QLabel("صيانات سابقة لهذا الرقم"), 14, 0, 1, 2)
-        grid.addWidget(self.history, 15, 0, 1, 2)
+        grid.addWidget(QLabel("صيانات سابقة لهذا الرقم"), 12, 0, 1, 2)
+        grid.addWidget(self.history, 13, 0, 1, 2)
         scroll.setWidget(body)
         outer.addWidget(scroll)
 
@@ -381,16 +377,6 @@ class IntakeDialog(QDialog):
             if self.history.count():
                 beep_success()
 
-    def _pick_photo(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "اختر صورة القطعة", "", "صور (*.png *.jpg *.jpeg *.bmp *.webp)")
-        if path:
-            self.photo_path = path
-            pix = QPixmap(path)
-            if not pix.isNull():
-                self.photo_label.setPixmap(pix.scaled(
-                    260, 120, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-
     def _save(self):
         try:
             self.ticket = self.store.create_ticket(
@@ -398,9 +384,9 @@ class IntakeDialog(QDialog):
                 department=self.department.currentText(), manager=self.manager.text(),
                 item=self.item.text(), brand_model=self.brand.text(),
                 serial=self.serial.text(), fault=self.fault.text(),
-                accessories=self.accessories.text(), photo_path=self.photo_path,
+                accessories=self.accessories.text(), invoice_no=self.invoice_no.text(),
                 expected_at=self.expected.dateTime().toString("yyyy-MM-ddTHH:mm:ss"),
-                estimated_cost=self.estimated.value(), deposit=self.deposit.value(),
+                estimated_cost=0, deposit=0,
                 internal_notes=self.notes.text())
         except ValueError as exc:
             err(self, exc)
@@ -478,12 +464,7 @@ class TicketDialog(QDialog):
             ("الملحقات", t["accessories"] or "—"),
             ("الاستلام", core._fmt_dt(t["received_at"])),
             ("موعد التسليم", core._fmt_dt(t["expected_at"])),
-            ("الكلفة التقديرية", money(t["estimated_cost"])),
-            ("العربون", money(t["deposit"])),
         ]
-        if t["final_cost"] is not None:
-            rows.append(("الكلفة النهائية", money(t["final_cost"])))
-            rows.append(("المتبقي" if due >= 0 else "يُعاد للزبون", money(abs(due))))
         if t["repair_done"]:
             rows.append(("ما تم إصلاحه", t["repair_done"]))
         if t["fail_reason"]:
@@ -504,24 +485,6 @@ class TicketDialog(QDialog):
             form.addRow(lab, val)
         middle.addWidget(details, 3)
 
-        photo_card = QFrame()
-        photo_card.setObjectName("card")
-        pv = QVBoxLayout(photo_card)
-        photo = QLabel("لا صورة للقطعة")
-        photo.setObjectName("muted")
-        photo.setAlignment(Qt.AlignCenter)
-        if t["photo_path"] and Path(t["photo_path"]).exists():
-            pix = QPixmap(t["photo_path"])
-            if not pix.isNull():
-                photo.setPixmap(pix.scaled(340, 300, Qt.KeepAspectRatio,
-                                           Qt.SmoothTransformation))
-                photo.setToolTip("صورة القطعة عند الاستلام")
-        pv.addWidget(photo)
-        cap = QLabel("صورة القطعة عند الاستلام")
-        cap.setObjectName("muted")
-        cap.setAlignment(Qt.AlignCenter)
-        pv.addWidget(cap)
-        middle.addWidget(photo_card, 2)
         lay.addLayout(middle, 1)
 
         actions = QHBoxLayout()
@@ -616,15 +579,14 @@ class TicketDialog(QDialog):
             return False
         self.changed = True
         beep_success()
-        self._build()
+        QTimer.singleShot(0, self._build)
         return True
 
     def _complete(self):
         dlg = CompleteDialog(self)
-        dlg.cost.setValue(self.ticket["estimated_cost"] or 0)
         if dlg.exec() == QDialog.Accepted:
             self._run(lambda: self.store.complete_repair(
-                self.ticket_id, dlg.done.toPlainText(), dlg.cost.value()))
+                self.ticket_id, dlg.done_text.toPlainText(), 0))
 
     def _fail(self):
         dlg = FailDialog(self)
